@@ -26,19 +26,62 @@ export default function HomePage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAllProducts, setShowAllProducts] = useState(false);
+  const [lastProductPage, setLastProductPage] = useState(1);
+  const [loadingMoreProducts, setLoadingMoreProducts] = useState(false);
+  const [productLoadError, setProductLoadError] = useState('');
   const { formatPrice } = useCurrency();
 
   useEffect(() => {
-    productsAPI.getAll({ page: 1 })
+    productsAPI.getAll({ page: 1, per_page: 50 })
       .then((response: any) => {
         if (response.success) {
           const data = response.data?.data || response.data || [];
           setProducts(Array.isArray(data) ? data : []);
+          const pagination = response.pagination || response.data?.pagination;
+          setLastProductPage(Math.max(1, Number(pagination?.last_page) || 1));
         }
       })
       .catch(console.error)
       .finally(() => setLoading(false));
   }, []);
+
+  const toggleAllProducts = async () => {
+    if (showAllProducts) {
+      setShowAllProducts(false);
+      setProductLoadError('');
+      return;
+    }
+
+    if (loadingMoreProducts) return;
+
+    setLoadingMoreProducts(true);
+    setProductLoadError('');
+
+    try {
+      const pages = await Promise.all(
+        Array.from({ length: Math.max(0, lastProductPage - 1) }, (_, index) =>
+          productsAPI.getAll({ page: index + 2, per_page: 50 })
+        )
+      );
+
+      const remainingProducts = pages.flatMap((response: any) => {
+        if (!response.success) throw new Error(response.message || 'Impossible de charger les produits.');
+        const data = response.data?.data || response.data || [];
+        return Array.isArray(data) ? data : [];
+      });
+
+      setProducts((currentProducts) => {
+        const knownIds = new Set(currentProducts.map((product) => product.id));
+        return [...currentProducts, ...remainingProducts.filter((product) => !knownIds.has(product.id))];
+      });
+      setShowAllProducts(true);
+    } catch (error) {
+      console.error(error);
+      setProductLoadError('Impossible de charger toute la liste pour le moment.');
+    } finally {
+      setLoadingMoreProducts(false);
+    }
+  };
 
   const toNumber = (value: any): number => {
     const num = Number(value);
@@ -198,10 +241,10 @@ export default function HomePage() {
           </div>
         )}
 
-        {products.length > 8 && (
+        {(products.length > 8 || lastProductPage > 1) && (
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mt-10">
-            <Button size="lg" onClick={() => setShowAllProducts((showing) => !showing)} className="text-base sm:text-lg px-8 py-6">
-              {showAllProducts ? 'Voir moins' : 'Voir plus'}
+            <Button size="lg" onClick={toggleAllProducts} disabled={loadingMoreProducts} className="text-base sm:text-lg px-8 py-6">
+              {loadingMoreProducts ? 'Chargement...' : showAllProducts ? 'Voir moins' : 'Voir plus'}
             </Button>
             <Link href="/produits">
               <Button size="lg" variant="outline" className="border-2 border-indigo-600 dark:border-indigo-400 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 group text-base sm:text-lg px-8 py-6">
@@ -211,6 +254,7 @@ export default function HomePage() {
             </Link>
           </div>
         )}
+        {productLoadError && <p role="alert" className="mt-3 text-center text-sm text-red-600">{productLoadError}</p>}
       </section>
     </div>
   );

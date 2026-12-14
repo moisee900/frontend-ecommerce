@@ -91,6 +91,7 @@ export const productsAPI = {
     const query = new URLSearchParams();
     if (params?.page) query.append('page', params.page.toString());
     if (params?.search) query.append('search', params.search);
+    if (params?.per_page) query.append('per_page', params.per_page.toString());
     return apiRequest(`/products?${query.toString()}`);
   },
   getBySlug: (slug: string) => apiRequest(`/products/${slug}`),
